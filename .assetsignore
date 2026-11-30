@@ -1,0 +1,23 @@
+# Flutter app source and generated files; only the root static site is deployed.
+.git/
+.dart_tool/
+.flutter-plugins-dependencies
+.repo-archive/
+.vscode/
+android/
+build/
+ci_scripts/
+docs/
+guidelines/
+ios/
+ios_backup/
+lib/
+linux/
+macos/
+nada-zikr/
+nada-zikr-hyphen/
+node_modules/
+test/
+tool/
+windows/
+Azkar App Development Proposal/
