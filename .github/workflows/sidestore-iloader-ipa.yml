@@ -1,0 +1,342 @@
+name: Build SideStore & iLoader IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      flutter_channel:
+        description: 'Flutter release channel'
+        required: false
+        default: 'stable'
+        type: choice
+        options:
+          - 'stable'
+          - 'beta'
+      create_release:
+        description: 'Publish IPAs directly to GitHub Releases (simplifies iPhone Safari download)'
+        required: false
+        default: true
+        type: boolean
+      tag_name:
+        description: 'Custom release tag name (e.g. v1.0.0-sideload). Leave blank to auto-generate'
+        required: false
+        default: ''
+        type: string
+      ipa_variant:
+        description: 'Which IPA variant(s) to build'
+        required: false
+        default: 'both'
+        type: choice
+        options:
+          - 'both'
+          - 'sidestore-only'
+          - 'full-only'
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sidestore-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-sideload-ipa:
+    name: Build Sideloadable iOS IPA
+    runs-on: macos-15          # Apple Silicon M-series runner (faster + Xcode 16)
+
+    outputs:
+      version_name: ${{ steps.meta.outputs.version_name }}
+      build_num:    ${{ steps.meta.outputs.build_num }}
+      release_tag:  ${{ steps.meta.outputs.release_tag }}
+
+    defaults:
+      run:
+        working-directory: nada-zikr
+
+    steps:
+      # ─────────────────────────────────────────────────────────────────────────
+      # 1. Checkout Repository
+      # ─────────────────────────────────────────────────────────────────────────
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # ─────────────────────────────────────────────────────────────────────────
+      # 2. Extract Version Metadata
+      # ─────────────────────────────────────────────────────────────────────────
+      - name: Resolve App Version & Build Number
+        id: meta
+        run: |
+          PUBSPEC_VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: //g' | tr -d '[:space:]')
+          VERSION_NAME=$(echo "$PUBSPEC_VERSION" | cut -d'+' -f1)
+          BUILD_NUM=$(echo "$PUBSPEC_VERSION" | cut -d'+' -f2)
+
+          INPUT_TAG="${{ github.event.inputs.tag_name }}"
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          elif [ "${{ github.ref_type }}" = "tag" ]; then
+            TAG="${{ github.ref_name }}"
+          else
+            TAG="v${VERSION_NAME}-build.${BUILD_NUM}-sideload"
+          fi
+
+          echo "version_name=$VERSION_NAME" >> $GITHUB_OUTPUT
+          echo "build_num=$BUILD_NUM"       >> $GITHUB_OUTPUT
+          echo "release_tag=$TAG"           >> $GITHUB_OUTPUT
+
+          echo "=================================================="
+          echo " App Version : $VERSION_NAME (Build $BUILD_NUM)"
+          echo " Release Tag : $TAG"
+          echo "=================================================="
+
+      # ─────────────────────────────────────────────────────────────────────────
+      # 3. Setup Flutter & Dependencies
+      # ─────────────────────────────────────────────────────────────────────────
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ github.event.inputs.flutter_channel || 'stable' }}
+          cache: true
+
+      - name: Validate Flutter Environment
+        run: flutter doctor -v
+
+      - name: Install Flutter Dependencies
+        run: flutter pub get
+
+      # ─────────────────────────────────────────────────────────────────────────
+      # 4. CocoaPods (cached)
+      # ─────────────────────────────────────────────────────────────────────────
+      - name: Cache CocoaPods
+        uses: actions/cache@v4
+        with:
+          path: nada-zikr/ios/Pods
+          key: pods-${{ runner.os }}-${{ hashFiles('nada-zikr/ios/Podfile.lock') }}
+          restore-keys: pods-${{ runner.os }}-
+
+      - name: Install CocoaPods
+        run: |
+          cd ios
+          pod install --repo-update
+          cd ..
+
+      - name: Verify Runner Workspace
+        run: |
+          test -d ios/Runner.xcworkspace
+          echo "✅ Runner.xcworkspace verified."
+
+      # ─────────────────────────────────────────────────────────────────────────
+      # 5. Build iOS Runner.app (Unsigned)
+      # ─────────────────────────────────────────────────────────────────────────
+      - name: Build Flutter iOS (--no-codesign)
+        run: |
+          flutter build ios \
+            --release \
+            --no-codesign \
+            --dart-define=FLUTTER_BUILD_NAME=${{ steps.meta.outputs.version_name }} \
+            --dart-define=FLUTTER_BUILD_NUMBER=${{ steps.meta.outputs.build_num }}
+
+      - name: Verify Application Bundle
+        run: |
+          APP_PATH="build/ios/iphoneos/Runner.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "::error::Runner.app not found at $APP_PATH"
+            exit 1
+          fi
+          # Basic sanity: binary must exist and be an ARM64 Mach-O
+          BINARY="$APP_PATH/Runner"
+          file "$BINARY"
+          if ! file "$BINARY" | grep -q "arm64"; then
+            echo "::error::Runner binary is not arm64 — wrong build arch?"
+            exit 1
+          fi
+          echo "✅ Runner.app built & verified (arm64)."
+
+      # ─────────────────────────────────────────────────────────────────────────
+      # 6. Sanitize & Package Sideload-Ready IPAs
+      #    iLoader / SideStore / AltStore: strip .appex + code-sig remnants
+      #    TrollStore / Full:              keep .appex (widget extension)
+      # ─────────────────────────────────────────────────────────────────────────
+      - name: Package Sideload-Optimized IPAs
+        run: |
+          set -euo pipefail
+          APP_SOURCE="build/ios/iphoneos/Runner.app"
+          VARIANT="${{ github.event.inputs.ipa_variant || 'both' }}"
+
+          # ── Helper: strip signing residue from a copy of the bundle ──────────
+          sanitize_bundle() {
+            local target="$1"
+            find "$target" -name "_CodeSignature"       -exec rm -rf {} + 2>/dev/null || true
+            find "$target" -name "embedded.mobileprovision" -exec rm -rf {} + 2>/dev/null || true
+            find "$target" -name ".DS_Store"            -exec rm -rf {} + 2>/dev/null || true
+            chmod -R 755 "$target"
+          }
+
+          build_ipa() {
+            local label="$1"   # e.g. SideStore or Full
+            local strip_plugins="$2"  # true | false
+            local out_name="$3"       # output filename
+
+            echo ""
+            echo "━━━ Building $label IPA ━━━"
+            rm -rf ipa_work
+            mkdir -p ipa_work/Payload
+            cp -R "$APP_SOURCE" ipa_work/Payload/Runner.app
+
+            sanitize_bundle ipa_work/Payload/Runner.app
+
+            if [ "$strip_plugins" = "true" ]; then
+              # Free Apple IDs: 10-slot App ID limit — drop all .appex extensions
+              # This is REQUIRED for clean iLoader / AltStore / SideStore signing
+              rm -rf ipa_work/Payload/Runner.app/PlugIns
+              echo "  ⚡ PlugIns (widget .appex) stripped for free Apple ID compatibility"
+            else
+              echo "  🧩 PlugIns retained (TrollStore / paid cert build)"
+            fi
+
+            cd ipa_work
+            zip -qry -9 "../$out_name" Payload
+            cd ..
+            rm -rf ipa_work
+            echo "  ✅ $out_name created"
+          }
+
+          # Build requested variant(s)
+          if [ "$VARIANT" = "both" ] || [ "$VARIANT" = "full-only" ]; then
+            build_ipa "Full (TrollStore / Paid Cert)" false "Nada-Zikr-Full.ipa"
+          fi
+          if [ "$VARIANT" = "both" ] || [ "$VARIANT" = "sidestore-only" ]; then
+            build_ipa "SideStore / iLoader / AltStore" true "Nada-Zikr-SideStore.ipa"
+          fi
+
+          echo ""
+          echo "=== Generated IPAs ==="
+          ls -lh Nada-Zikr-*.ipa
+
+          # Export sizes & SHA-256 checksums to env for release notes
+          for ipa in Nada-Zikr-*.ipa; do
+            SIZE=$(ls -lh "$ipa" | awk '{print $5}')
+            SHA=$(shasum -a 256 "$ipa" | awk '{print $1}')
+            KEY=$(echo "$ipa" | sed 's/Nada-Zikr-//' | sed 's/\.ipa//' | tr '[:upper:]' '[:lower:]' | tr '-' '_')
+            echo "${KEY}_size=$SIZE" >> $GITHUB_ENV
+            echo "${KEY}_sha=$SHA"  >> $GITHUB_ENV
+            echo "  $ipa  →  $SIZE  |  $SHA"
+          done
+
+      # ─────────────────────────────────────────────────────────────────────────
+      # 7. Upload IPAs as GitHub Actions Artifacts
+      # ─────────────────────────────────────────────────────────────────────────
+      - name: Upload SideStore IPA Artifact
+        if: ${{ github.event.inputs.ipa_variant != 'full-only' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nada-Zikr-SideStore-IPA
+          path: nada-zikr/Nada-Zikr-SideStore.ipa
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload Full IPA Artifact
+        if: ${{ github.event.inputs.ipa_variant != 'sidestore-only' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nada-Zikr-Full-IPA
+          path: nada-zikr/Nada-Zikr-Full.ipa
+          retention-days: 30
+          if-no-files-found: error
+
+      # ─────────────────────────────────────────────────────────────────────────
+      # 8. Publish to GitHub Releases (Optional / Tagged)
+      # ─────────────────────────────────────────────────────────────────────────
+      - name: Publish GitHub Release
+        if: >-
+          (github.event_name == 'workflow_dispatch' && github.event.inputs.create_release == 'true')
+          || github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.release_tag }}
+          name: "🌙 Nada Dhikr iOS Sideload – ${{ steps.meta.outputs.release_tag }}"
+          draft: false
+          prerelease: false
+          make_latest: true
+          generate_release_notes: false
+          body: |
+            ## 📱 Nada Dhikr — iOS Sideload Release `${{ steps.meta.outputs.release_tag }}`
+
+            > Built from Flutter `${{ github.event.inputs.flutter_channel || 'stable' }}` channel on **macos-15** (Apple Silicon).
+            > Compatible with **SideStore**, **iLoader**, **AltStore**, **Sideloadly**, and **TrollStore**.
+
+            ---
+
+            ### 📦 Download Packages
+
+            | Package | Best For | Size | SHA-256 |
+            | :--- | :--- | :--- | :--- |
+            | 🟢 **`Nada-Zikr-SideStore.ipa`** *(Recommended)* | **iLoader · SideStore · AltStore** — Free 7-day Apple ID. Widget `.appex` stripped → no App ID slot waste, no signing collision. | `${{ env.sidestore_size }}` | `${{ env.sidestore_sha }}` |
+            | 🔵 **`Nada-Zikr-Full.ipa`** | **TrollStore · Paid Dev Certs · Scarlet · ESign** — Full bundle with Prayer Times widget extension. | `${{ env.full_size }}` | `${{ env.full_sha }}` |
+
+            ---
+
+            ### 🚀 Installation Guide
+
+            <details open>
+            <summary><strong>📲 Option 1 — iLoader (PC / Mac) ← easiest for most users</strong></summary>
+
+            1. Download **`Nada-Zikr-SideStore.ipa`** to your computer.
+            2. Install [iLoader](https://iloader.app) and open it.
+            3. Connect your iPhone via **USB** and trust the computer on the device.
+            4. Drag & drop `Nada-Zikr-SideStore.ipa` into iLoader.
+            5. Enter your **Apple ID** (a free account works) and click **Install**.
+            6. On iPhone → `Settings › General › VPN & Device Management` → trust your certificate.
+            7. ✅ Done! App will work for **7 days** then needs a free re-sign.
+
+            > **Tip:** iLoader can re-sign the same IPA automatically every 7 days when the app is left in the library.
+            </details>
+
+            <details>
+            <summary><strong>📲 Option 2 — SideStore (Wireless, No PC required)</strong></summary>
+
+            1. Install SideStore on your iPhone (follow [sidestore.io](https://sidestore.io) guide once).
+            2. Enable the **WireGuard SideStore VPN** profile.
+            3. Download `Nada-Zikr-SideStore.ipa` directly in **Safari** on your iPhone.
+            4. When prompted, choose **Open in SideStore** — or open SideStore › tap **+** › select the file.
+            5. Wait for signing & installation to complete. ✅
+
+            </details>
+
+            <details>
+            <summary><strong>⚡ Option 3 — TrollStore (Permanent, no expiry)</strong></summary>
+
+            1. Download **`Nada-Zikr-Full.ipa`** in Safari on iPhone.
+            2. Tap the **Share** button → **Open in TrollStore**.
+            3. Tap **Install** in TrollStore.
+            4. ✅ Permanent install with Prayer Times widget — no revokes, no 7-day limit.
+
+            > Requires TrollStore-compatible iOS (14.0–16.6.1 or 17.0 on select devices).
+            </details>
+
+          files: |
+            nada-zikr/Nada-Zikr-SideStore.ipa
+            nada-zikr/Nada-Zikr-Full.ipa
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # ─────────────────────────────────────────────────────────────────────────
+      # 9. GitHub Actions Job Step Summary
+      # ─────────────────────────────────────────────────────────────────────────
+      - name: Generate Actions Summary
+        if: always()
+        run: |
+          {
+            echo "## 🎉 iOS Sideload IPA Build Complete!"
+            echo ""
+            echo "| IPA | Size | SHA-256 |"
+            echo "| :-- | :--- | :------ |"
+            [ -f Nada-Zikr-SideStore.ipa ] && echo "| \`Nada-Zikr-SideStore.ipa\` (iLoader / SideStore) | \`${{ env.sidestore_size }}\` | \`${{ env.sidestore_sha }}\` |"
+            [ -f Nada-Zikr-Full.ipa ]      && echo "| \`Nada-Zikr-Full.ipa\` (TrollStore / Full)       | \`${{ env.full_size }}\`      | \`${{ env.full_sha }}\` |"
+            echo ""
+            echo "### 📲 Quick Install:"
+            echo "- **iLoader / Sideloadly** → use \`Nada-Zikr-SideStore.ipa\` (plug-and-play, free Apple ID)"
+            echo "- **SideStore** → enable WireGuard VPN → tap **+** → select SideStore IPA"
+            echo "- **TrollStore** → Share \`Nada-Zikr-Full.ipa\` → Open in TrollStore → permanent install"
+          } >> $GITHUB_STEP_SUMMARY
