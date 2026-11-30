@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#123b2e">
+  <meta name="description" content="Nada is a calm Kurdish-friendly Islamic companion for adhkar, Quran, prayer times, Qibla, and daily remembrance.">
+  <title>Nada — Daily remembrance, made peaceful</title>
+  <style>
+    :root { color-scheme: light; --green:#123b2e; --green2:#1d5842; --gold:#d8b66a; --ink:#18251f; --muted:#64736b; --cream:#f7f5ef; --line:#e8e5da; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--cream); color:var(--ink); font:16px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif; }
+    a { color:inherit; }
+    .wrap { width:min(1080px,calc(100% - 40px)); margin:auto; }
+    header { padding:22px 0; }
+    .brand { display:flex; gap:12px; align-items:center; color:var(--green); font-weight:750; font-size:1.1rem; text-decoration:none; }
+    .mark { display:grid; place-items:center; width:42px; height:42px; border-radius:14px; background:var(--green); color:var(--gold); font-size:1.45rem; }
+    .hero { display:grid; grid-template-columns:1.2fr .8fr; gap:48px; align-items:center; padding:74px 0 82px; }
+    .eyebrow { color:var(--green2); letter-spacing:.12em; text-transform:uppercase; font-size:.76rem; font-weight:750; }
+    h1 { color:var(--green); font-size:clamp(2.6rem,6vw,4.5rem); line-height:1.05; letter-spacing:-.045em; margin:14px 0 20px; }
+    .lead { color:var(--muted); max-width:600px; font-size:1.15rem; }
+    .actions { display:flex; flex-wrap:wrap; gap:12px; margin-top:30px; }
+    .button { display:inline-flex; align-items:center; justify-content:center; min-height:48px; border-radius:999px; padding:11px 20px; background:var(--green); color:white; font-weight:700; text-decoration:none; }
+    .button.secondary { background:transparent; border:1px solid #b8c6bd; color:var(--green); }
+    .art { min-height:300px; display:grid; place-items:center; border-radius:32px; color:var(--gold); background:radial-gradient(circle at 50% 42%,#2e7357,var(--green) 68%); box-shadow:0 24px 70px #123b2e24; overflow:hidden; }
+    .art span { font-family:serif; font-size:clamp(6rem,17vw,11rem); line-height:1; }
+    .features { padding:52px 0 68px; border-top:1px solid var(--line); }
+    h2 { color:var(--green); font-size:1.9rem; margin:0 0 10px; }
+    .sub { color:var(--muted); margin:0 0 26px; }
+    .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; }
+    .card { padding:22px; border:1px solid var(--line); border-radius:20px; background:#fffefa; }
+    .card h3 { margin:0 0 7px; color:var(--green); }
+    .card p { margin:0; color:var(--muted); }
+    .languages { margin:0 0 72px; padding:28px; border-radius:24px; background:#eeeade; }
+    .languages p { margin:8px 0 0; color:var(--muted); }
+    footer { padding:22px 0 34px; border-top:1px solid var(--line); color:var(--muted); font-size:.94rem; }
+    footer .links { display:flex; flex-wrap:wrap; gap:18px; }
+    @media(max-width:760px) { .hero { grid-template-columns:1fr; gap:30px; padding:46px 0 58px; } .art { min-height:220px; } .grid { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+  <header class="wrap"><a class="brand" href="./"><span class="mark" aria-hidden="true">ن</span><span>Nada <small lang="ku" dir="rtl">نەدا</small></span></a></header>
+  <main>
+    <section class="hero wrap">
+      <div>
+        <div class="eyebrow">A calm companion for every day</div>
+        <h1>Make space for remembrance.</h1>
+        <p class="lead">Nada brings daily adhkar, Quran, prayer times, Qibla, and gentle habit tracking together in one peaceful place, with Kurdish, Arabic, and English support.</p>
+        <div class="actions">
+          <a class="button" href="https://apps.apple.com/app/nada-zikr/id6738914800">Get Nada on the App Store</a>
+          <a class="button secondary" href="https://play.google.com/store/apps/details?id=com.nada.zikrakanm">Get it on Google Play</a>
+        </div>
+      </div>
+      <div class="art" role="img" aria-label="Arabic letter nun in a peaceful green setting"><span>ن</span></div>
+    </section>
+    <section class="features">
+      <div class="wrap">
+        <h2>Your daily practice, thoughtfully gathered</h2>
+        <p class="sub">Useful tools, a quiet interface, and your personal progress kept on your device.</p>
+        <div class="grid">
+          <article class="card"><h3>Adhkar &amp; duas</h3><p>Read morning, evening, after-prayer, and bedtime remembrance with translations and counters.</p></article>
+          <article class="card"><h3>Prayer &amp; Qibla</h3><p>Check local prayer times, set reminders, and find the direction of prayer.</p></article>
+          <article class="card"><h3>Quran &amp; reflection</h3><p>Explore Quran reading, recitations, tafsir, hadith, and the Names of Allah.</p></article>
+        </div>
+      </div>
+    </section>
+    <section class="wrap languages" lang="ku" dir="rtl">
+      <h2>بۆ یادکردنەوەی ڕۆژانە</h2>
+      <p>Nada یارمەتیت دەدات زیکر، دوعا، قورئان و کاتەکانی نوێژت بە ئارامی لە شوێنێکدا بەردەست بن. بە زمانی کوردی، عەرەبی و ئینگلیزی.</p>
+    </section>
+  </main>
+  <footer><div class="wrap links"><span>© Nada</span><a href="./support.html">Support</a><a href="./privacy-policy.html">Privacy Policy</a><a href="mailto:zanyarzahmed.dev@gmail.com">Email the developer</a></div></footer>
+</body>
+</html>
