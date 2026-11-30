@@ -53,7 +53,7 @@ jobs:
 
     defaults:
       run:
-        working-directory: nada-zikr
+        working-directory: .
 
     steps:
       # ─────────────────────────────────────────────────────────────────────────
@@ -111,8 +111,8 @@ jobs:
       - name: Cache CocoaPods
         uses: actions/cache@v4
         with:
-          path: nada-zikr/ios/Pods
-          key: pods-${{ runner.os }}-${{ hashFiles('nada-zikr/ios/Podfile.lock') }}
+          path: ios/Pods
+          key: pods-${{ runner.os }}-${{ hashFiles('ios/Podfile.lock') }}
           restore-keys: pods-${{ runner.os }}-
 
       - name: Install CocoaPods
@@ -232,7 +232,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Nada-Zikr-SideStore-IPA
-          path: nada-zikr/Nada-Zikr-SideStore.ipa
+          path: Nada-Zikr-SideStore.ipa
           retention-days: 30
           if-no-files-found: error
 
@@ -241,7 +241,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Nada-Zikr-Full-IPA
-          path: nada-zikr/Nada-Zikr-Full.ipa
+          path: Nada-Zikr-Full.ipa
           retention-days: 30
           if-no-files-found: error
 
@@ -316,8 +316,8 @@ jobs:
             </details>
 
           files: |
-            nada-zikr/Nada-Zikr-SideStore.ipa
-            nada-zikr/Nada-Zikr-Full.ipa
+            Nada-Zikr-SideStore.ipa
+            Nada-Zikr-Full.ipa
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
