@@ -9,8 +9,8 @@ plugins {
 
 // ── Release signing ──────────────────────────────────────────────────────────
 // key.properties is gitignored; on CI it is written from GitHub Secrets.
-// On a fresh checkout without key.properties the debug key is used as fallback
-// so that `flutter run` still works for developers who do not have the key.
+// Release builds must use the Play Console upload key. Never silently sign a
+// production artifact with the debug key.
 val keystorePropertiesFile = rootProject.file("key.properties")
 val keystoreProperties = Properties()
 if (keystorePropertiesFile.exists()) {
@@ -39,6 +39,14 @@ android {
 
     signingConfigs {
         create("release") {
+            val releaseRequested = gradle.startParameter.taskNames.any {
+                it.contains("release", ignoreCase = true)
+            }
+            if (releaseRequested && !keystorePropertiesFile.exists()) {
+                throw GradleException(
+                    "Missing android/key.properties. Configure the Play Console upload keystore before building a release."
+                )
+            }
             if (keystorePropertiesFile.exists()) {
                 keyAlias = keystoreProperties["keyAlias"] as String
                 keyPassword = keystoreProperties["keyPassword"] as String
@@ -50,13 +58,7 @@ android {
 
     buildTypes {
         release {
-            // Use release signing when key.properties is present; fall back to
-            // debug key so `flutter run --release` works without the keystore.
-            signingConfig = if (keystorePropertiesFile.exists()) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
-            }
+            signingConfig = signingConfigs.getByName("release")
             // Enable minification with safe resource handling for raw Azan audio.
             isMinifyEnabled = true
             isShrinkResources = false
